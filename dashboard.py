@@ -25,27 +25,20 @@ st.set_page_config(
 # Custom CSS for premium dark theme
 st.markdown("""
 <style>
-    /* Main background */
     .stApp {
         background: linear-gradient(135deg, #0f1117 0%, #1a1d27 100%);
     }
-    
-    /* Headers - keep gold for h2/h3 only */
-h2, h3, .stMarkdown h2, .stMarkdown h3 {
-    color: #FFB347 !important;
-    font-family: monospace;
-    font-weight: 600;
-}
-
-/* Main title - white/neutral color so emojis pop */
-h1, .stMarkdown h1 {
-    color: #ffffff !important;
-    font-family: monospace;
-    font-weight: 700;
-    text-align: center !important;
-}
-    
-    /* Metric cards */
+    h2, h3, .stMarkdown h2, .stMarkdown h3 {
+        color: #FFB347 !important;
+        font-family: monospace;
+        font-weight: 600;
+    }
+    h1, .stMarkdown h1 {
+        color: #ffffff !important;
+        font-family: monospace;
+        font-weight: 700;
+        text-align: center !important;
+    }
     .metric-card {
         background: linear-gradient(135deg, #1e2432 0%, #151a24 100%);
         border-radius: 16px;
@@ -69,8 +62,6 @@ h1, .stMarkdown h1 {
         text-transform: uppercase;
         letter-spacing: 1px;
     }
-    
-    /* DataFrames */
     .dataframe {
         background: #1a1d27;
         border-radius: 12px;
@@ -80,14 +71,10 @@ h1, .stMarkdown h1 {
         background: #252a38;
         color: #FFB347;
     }
-    
-    /* Sidebar */
     .css-1d391kg, .css-163ttbj, [data-testid="stSidebar"] {
         background: linear-gradient(180deg, #0d0f14 0%, #11141c 100%);
         border-right: 1px solid #2a2d3e;
     }
-    
-    /* Tabs */
     .stTabs [data-baseweb="tab-list"] {
         gap: 2rem;
         background: transparent;
@@ -102,8 +89,6 @@ h1, .stMarkdown h1 {
         color: #FFB347;
         border-bottom-color: #FFB347;
     }
-    
-    /* Buttons */
     .stButton button {
         background: linear-gradient(90deg, #FFB347, #FF8C00);
         color: #0f1117;
@@ -117,8 +102,6 @@ h1, .stMarkdown h1 {
         transform: scale(1.02);
         box-shadow: 0 4px 15px rgba(255, 180, 71, 0.4);
     }
-    
-    /* Info boxes */
     .info-box {
         background: rgba(255, 180, 71, 0.08);
         border-left: 4px solid #FFB347;
@@ -126,8 +109,6 @@ h1, .stMarkdown h1 {
         padding: 1rem;
         margin: 1rem 0;
     }
-    
-    /* Scrollbar */
     ::-webkit-scrollbar {
         width: 8px;
         height: 8px;
@@ -263,6 +244,11 @@ def create_sample_data():
 def compute_metrics(df):
     """Compute all metrics from dataframe"""
     
+    # Check if DataFrame is empty
+    if df.empty or len(df) == 0:
+        st.error("No data available. Please check your data sources.")
+        return create_sample_data()
+    
     events = {
         "March 2022": pd.Timestamp("2022-03-21"),
         "January 2023": pd.Timestamp("2023-01-11"),
@@ -285,7 +271,7 @@ def compute_metrics(df):
     def max_drawdown(prices):
         peak = prices.expanding().max()
         dd = (prices - peak) / peak
-        return float(dd.min())
+        return float(dd.min()) if len(prices) > 0 else 0
     
     gold_mdd = max_drawdown(df["gold_price"])
     egx_mdd = max_drawdown(df["egx30_price"])
@@ -297,49 +283,60 @@ def compute_metrics(df):
     df["egx_drawdown"] = (df["egx30_price"] - egx_peak) / egx_peak
     
     start_amount = 10000
-    # Use the earliest date in the dataset instead of hardcoding 2020-01-01
-    start_row = df.iloc[0]
-    gold_units = start_amount / start_row["gold_price"]
-    egx_units = start_amount / start_row["egx30_price"]
+    # Use the earliest date in the dataset
+    if len(df) > 0:
+        start_row = df.iloc[0]
+        gold_units = start_amount / start_row["gold_price"] if start_row["gold_price"] > 0 else 0
+        egx_units = start_amount / start_row["egx30_price"] if start_row["egx30_price"] > 0 else 0
+    else:
+        gold_units = 0
+        egx_units = 0
+    
     df["gold_portfolio"] = gold_units * df["gold_price"]
     df["egx_portfolio"] = egx_units * df["egx30_price"]
     
-    gold_final = df["gold_portfolio"].iloc[-1]
-    egx_final = df["egx_portfolio"].iloc[-1]
+    gold_final = df["gold_portfolio"].iloc[-1] if len(df) > 0 else 0
+    egx_final = df["egx_portfolio"].iloc[-1] if len(df) > 0 else 0
     
     windows = {"1d": 1, "7d": 7, "30d": 30, "90d": 90}
     results = []
     
     for event_name, event_date in events.items():
         for asset, col, label in [("gold_price", "gold_price", "Gold"), ("egx30_price", "egx30_price", "EGX30")]:
-            idx0 = (df["date"] - event_date).abs().idxmin()
+            idx0 = (df["date"] - event_date).abs().idxmin() if len(df) > 0 else None
+            if idx0 is None:
+                continue
             base = df.loc[idx0, col]
             row = {"Event": event_name, "Asset": label}
             for w_label, days in windows.items():
                 target = event_date + pd.Timedelta(days=days)
-                idx1 = (df["date"] - target).abs().idxmin()
-                ret = (df.loc[idx1, col] - base) / base * 100
-                row[w_label] = round(ret, 2)
+                idx1 = (df["date"] - target).abs().idxmin() if len(df) > 0 else None
+                if idx1 is None:
+                    row[w_label] = 0
+                else:
+                    ret = (df.loc[idx1, col] - base) / base * 100
+                    row[w_label] = round(ret, 2)
             results.append(row)
     
     df_returns = pd.DataFrame(results)
     
     for asset in ["Gold", "EGX30"]:
         sub = df_returns[df_returns["Asset"] == asset]
-        avg_row = {"Event": "Average (3 events)", "Asset": asset}
-        for w in windows:
-            avg_row[w] = round(sub[w].mean(), 2)
-        df_returns = pd.concat([df_returns, pd.DataFrame([avg_row])], ignore_index=True)
+        if len(sub) > 0:
+            avg_row = {"Event": "Average (3 events)", "Asset": asset}
+            for w in windows:
+                avg_row[w] = round(sub[w].mean(), 2)
+            df_returns = pd.concat([df_returns, pd.DataFrame([avg_row])], ignore_index=True)
     
     risk_free_rate = 0.10
-    gold_annual_return = df["gold_return"].mean() * 252
-    egx_annual_return = df["egx_return"].mean() * 252
-    gold_sharpe = (gold_annual_return - risk_free_rate) / gold_vol
-    egx_sharpe = (egx_annual_return - risk_free_rate) / egx_vol
+    gold_annual_return = df["gold_return"].mean() * 252 if len(df) > 0 else 0
+    egx_annual_return = df["egx_return"].mean() * 252 if len(df) > 0 else 0
+    gold_sharpe = (gold_annual_return - risk_free_rate) / gold_vol if gold_vol > 0 else 0
+    egx_sharpe = (egx_annual_return - risk_free_rate) / egx_vol if egx_vol > 0 else 0
     
     # Sortino ratio (downside deviation)
-    downside_gold = df["gold_return"][df["gold_return"] < 0].std() * np.sqrt(252)
-    downside_egx = df["egx_return"][df["egx_return"] < 0].std() * np.sqrt(252)
+    downside_gold = df["gold_return"][df["gold_return"] < 0].std() * np.sqrt(252) if len(df[df["gold_return"] < 0]) > 0 else 0
+    downside_egx = df["egx_return"][df["egx_return"] < 0].std() * np.sqrt(252) if len(df[df["egx_return"] < 0]) > 0 else 0
     gold_sortino = (gold_annual_return - risk_free_rate) / downside_gold if downside_gold > 0 else 0
     egx_sortino = (egx_annual_return - risk_free_rate) / downside_egx if downside_egx > 0 else 0
     
@@ -351,18 +348,22 @@ def compute_metrics(df):
     mu_e = egx_annual_return
     vol_g = gold_vol
     vol_e = egx_vol
-    corr = df["gold_return"].corr(df["egx_return"])
+    corr = df["gold_return"].corr(df["egx_return"]) if len(df) > 0 else 0
     cov_ge = corr * vol_g * vol_e
     
     def neg_sharpe(w):
         ret = w * mu_g + (1 - w) * mu_e
         vol = np.sqrt(w**2 * vol_g**2 + (1-w)**2 * vol_e**2 + 2*w*(1-w)*cov_ge)
-        return -(ret - risk_free_rate) / vol
+        return -(ret - risk_free_rate) / vol if vol > 0 else 0
     
     from scipy.optimize import minimize
-    result = minimize(neg_sharpe, x0=0.5, bounds=[(0, 1)])
-    w_opt = result.x[0]
-    sharpe_opt = -result.fun
+    try:
+        result = minimize(neg_sharpe, x0=0.5, bounds=[(0, 1)])
+        w_opt = result.x[0]
+        sharpe_opt = -result.fun
+    except:
+        w_opt = 0.5
+        sharpe_opt = 0
     
     # Recovery data for each event
     recovery_data = []
@@ -372,8 +373,8 @@ def compute_metrics(df):
         window = df[(df["date"] >= lo) & (df["date"] <= hi)].copy()
         if len(window) > 1:
             window["days"] = (window["date"] - window["date"].iloc[0]).dt.days
-            window["gold_norm"] = window["gold_price"] / window["gold_price"].iloc[0] * 100
-            window["egx_norm"] = window["egx30_price"] / window["egx30_price"].iloc[0] * 100
+            window["gold_norm"] = window["gold_price"] / window["gold_price"].iloc[0] * 100 if window["gold_price"].iloc[0] > 0 else 100
+            window["egx_norm"] = window["egx30_price"] / window["egx30_price"].iloc[0] * 100 if window["egx30_price"].iloc[0] > 0 else 100
             recovery_data.append((name, window))
     
     # Monthly returns for heatmap
@@ -400,8 +401,8 @@ def compute_metrics(df):
             "w_opt": w_opt, "sharpe_opt": sharpe_opt,
             "corr_price": df["gold_price"].corr(df["egx30_price"]),
             "corr_return": corr,
-            "current_gold_dd": df["gold_drawdown"].iloc[-1],
-            "current_egx_dd": df["egx_drawdown"].iloc[-1],
+            "current_gold_dd": df["gold_drawdown"].iloc[-1] if len(df) > 0 else 0,
+            "current_egx_dd": df["egx_drawdown"].iloc[-1] if len(df) > 0 else 0,
         },
         "recovery_data": recovery_data,
         "monthly_returns": monthly_returns,
@@ -595,6 +596,12 @@ def create_drawdown_chart(df):
 
 def create_monthly_returns_heatmap(monthly_returns):
     """Create monthly returns heatmap"""
+    if monthly_returns.empty or len(monthly_returns) == 0:
+        fig = go.Figure()
+        fig.add_annotation(text="No monthly data available", x=0.5, y=0.5, showarrow=False)
+        fig.update_layout(template="plotly_dark", height=500)
+        return fig
+    
     # Pivot for heatmap
     monthly_returns["year"] = monthly_returns["year_month"].dt.year
     monthly_returns["month"] = monthly_returns["year_month"].dt.month
@@ -660,7 +667,7 @@ def create_returns_chart(df_returns):
     for i, win in enumerate(windows, 1):
         for asset in ["Gold", "EGX30"]:
             data = df_returns[df_returns["Asset"] == asset]
-            y_vals = [data[data["Event"] == e][win].values[0] for e in events]
+            y_vals = [data[data["Event"] == e][win].values[0] if len(data[data["Event"] == e]) > 0 else 0 for e in events]
             
             fig.add_trace(
                 go.Bar(x=events, y=y_vals, name=asset, marker_color=colors[asset],
@@ -948,9 +955,9 @@ def create_wealth_chart(df):
         showlegend=True,
     ))
     
-    final_gold = df["gold_portfolio"].iloc[-1]
-    final_egx = df["egx_portfolio"].iloc[-1]
-    last_date = df["date"].iloc[-1]
+    final_gold = df["gold_portfolio"].iloc[-1] if len(df) > 0 else 0
+    final_egx = df["egx_portfolio"].iloc[-1] if len(df) > 0 else 0
+    last_date = df["date"].iloc[-1] if len(df) > 0 else pd.Timestamp.now()
     
     fig.add_annotation(
         x=last_date, y=final_gold, 
@@ -992,10 +999,12 @@ def create_wealth_chart(df):
 
 
 def create_event_returns_table(df_returns):
-    """Create formatted event returns table"""
+    """Create formatted event returns table without background gradient to avoid matplotlib dependency"""
     pivot_returns = df_returns.pivot(index="Event", columns="Asset", values=["1d", "7d", "30d", "90d"])
     pivot_returns.columns = [f"{col[0]} - {col[1]}" for col in pivot_returns.columns]
-    return pivot_returns.style.format("{:.2f}%").background_gradient(cmap="RdYlGn", axis=None)
+    # Return as plain dataframe with formatted strings
+    formatted = pivot_returns.applymap(lambda x: f"{x:.2f}%" if pd.notna(x) else "N/A")
+    return formatted
 
 
 # ============================================================================
@@ -1027,8 +1036,8 @@ def main():
     
     cols = st.columns(5)
     
-    avg_gold_90d = df_returns[(df_returns['Asset']=='Gold') & (df_returns['Event']=='Average (3 events)')]['90d'].values[0]
-    avg_egx_90d = df_returns[(df_returns['Asset']=='EGX30') & (df_returns['Event']=='Average (3 events)')]['90d'].values[0]
+    avg_gold_90d = df_returns[(df_returns['Asset']=='Gold') & (df_returns['Event']=='Average (3 events)')]['90d'].values[0] if len(df_returns[(df_returns['Asset']=='Gold') & (df_returns['Event']=='Average (3 events)')]) > 0 else 0
+    avg_egx_90d = df_returns[(df_returns['Asset']=='EGX30') & (df_returns['Event']=='Average (3 events)')]['90d'].values[0] if len(df_returns[(df_returns['Asset']=='EGX30') & (df_returns['Event']=='Average (3 events)')]) > 0 else 0
     
     with cols[0]:
         st.markdown(f"""
@@ -1074,7 +1083,7 @@ def main():
     st.markdown("---")
     
     # ========================================================================
-    # TABS - Reorganized for better flow
+    # TABS
     # ========================================================================
     tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9 = st.tabs([
         "📈 Price & Returns", 
@@ -1220,9 +1229,10 @@ def main():
     with tab5:
         st.plotly_chart(create_recovery_chart(recovery_data), use_container_width=True)
         st.plotly_chart(create_returns_chart(df_returns), use_container_width=True)
-        # Recovery speed analysis
+        
         st.markdown("### ⏱️ Recovery Speed Analysis")
         st.info("📊 Based on the 90-day recovery curves shown above, both assets typically recovered to 95% of pre-devaluation levels within 1-3 trading days following each event due to the extreme price jumps immediately after EGP devaluations.")
+    
     # TAB 6: Drawdown Analysis
     with tab6:
         st.plotly_chart(create_drawdown_chart(df), use_container_width=True)
@@ -1266,10 +1276,10 @@ def main():
         # Calculate yearly performance
         df["year"] = df["date"].dt.year
         yearly_perf = df.groupby("year").agg({
-            "gold_price": lambda x: (x.iloc[-1] / x.iloc[0] - 1) * 100,
-            "egx30_price": lambda x: (x.iloc[-1] / x.iloc[0] - 1) * 100,
-            "gold_return": lambda x: (1 + x).prod() - 1,
-            "egx_return": lambda x: (1 + x).prod() - 1,
+            "gold_price": lambda x: (x.iloc[-1] / x.iloc[0] - 1) * 100 if len(x) > 0 else 0,
+            "egx30_price": lambda x: (x.iloc[-1] / x.iloc[0] - 1) * 100 if len(x) > 0 else 0,
+            "gold_return": lambda x: (1 + x).prod() - 1 if len(x) > 0 else 0,
+            "egx_return": lambda x: (1 + x).prod() - 1 if len(x) > 0 else 0,
         }).round(2)
         
         yearly_perf.columns = ["Gold Price Return %", "EGX30 Price Return %", "Gold Total Return %", "EGX30 Total Return %"]
@@ -1303,8 +1313,8 @@ def main():
         stat_col1, stat_col2 = st.columns(2)
         
         with stat_col1:
-            gold_returns = df_returns[df_returns["Asset"] == "Gold"]["90d"].iloc[:3].values
-            egx_returns = df_returns[df_returns["Asset"] == "EGX30"]["90d"].iloc[:3].values
+            gold_returns = df_returns[df_returns["Asset"] == "Gold"]["90d"].iloc[:3].values if len(df_returns[df_returns["Asset"] == "Gold"]) >= 3 else [0, 0, 0]
+            egx_returns = df_returns[df_returns["Asset"] == "EGX30"]["90d"].iloc[:3].values if len(df_returns[df_returns["Asset"] == "EGX30"]) >= 3 else [0, 0, 0]
             
             from scipy import stats
             t_stat, p_value = stats.ttest_rel(gold_returns, egx_returns)
@@ -1324,7 +1334,7 @@ def main():
                 <b>📈 Return Summary</b><br>
                 • Gold Avg 90-day: <b style="color:#FFB347">+{avg_gold_90d:.2f}%</b><br>
                 • EGX30 Avg 90-day: <b style="color:#4FC3F7">{avg_egx_90d:+.2f}%</b><br>
-                • Best Single Event: March 2024 (Gold +{df_returns[(df_returns['Asset']=='Gold') & (df_returns['Event']=='March 2024')]['90d'].values[0]:+.2f}%)
+                • Best Single Event: March 2024 (Gold +{df_returns[(df_returns['Asset']=='Gold') & (df_returns['Event']=='March 2024')]['90d'].values[0] if len(df_returns[(df_returns['Asset']=='Gold') & (df_returns['Event']=='March 2024')]) > 0 else 0:+.2f}%)
             </div>
             """, unsafe_allow_html=True)
     
