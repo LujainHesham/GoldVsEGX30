@@ -1226,17 +1226,30 @@ def main():
         
         recovery_speed = []
         for name, window in recovery_data:
-            gold_95 = (window["gold_norm"] >= 95).idxmax() if (window["gold_norm"] >= 95).any() else None
-            egx_95 = (window["egx_norm"] >= 95).idxmax() if (window["egx_norm"] >= 95).any() else None
+            gold_recovery = None
+            egx_recovery = None
+            
+            for idx, row in window.iterrows():
+                if gold_recovery is None and row["gold_norm"] >= 95:
+                    gold_recovery = row["days"]
+                if egx_recovery is None and row["egx_norm"] >= 95:
+                    egx_recovery = row["days"]
+                if gold_recovery is not None and egx_recovery is not None:
+                    break
+            
             recovery_speed.append({
                 "Event": name,
-                "Gold → 95% (days):": window.loc[gold_95, "days"] if gold_95 is not None else ">90",
-                "EGX30 → 95% (days):": window.loc[egx_95, "days"] if egx_95 is not None else ">90"
+                "Gold → 95% (days)": gold_recovery if gold_recovery is not None else ">90",
+                "EGX30 → 95% (days)": egx_recovery if egx_recovery is not None else ">90"
             })
         
-        st.dataframe(pd.DataFrame(recovery_speed), use_container_width=True)
+        if recovery_speed:
+            recovery_df = pd.DataFrame(recovery_speed)
+            st.dataframe(recovery_df, use_container_width=True)
+        else:
+            st.info("Recovery data not available")
+        
         st.caption("⚠️ Note: Most events show 1-day recovery due to extreme price jumps following devaluation—prices exceeded 95% threshold the next trading day.")
-    
     # TAB 6: Drawdown Analysis
     with tab6:
         st.plotly_chart(create_drawdown_chart(df), use_container_width=True)
