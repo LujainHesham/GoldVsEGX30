@@ -999,12 +999,24 @@ def create_wealth_chart(df):
 
 
 def create_event_returns_table(df_returns):
-    """Create formatted event returns table without background gradient to avoid matplotlib dependency"""
+    """Create formatted event returns table WITHOUT applymap (compatible with pandas 2.0+)"""
     pivot_returns = df_returns.pivot(index="Event", columns="Asset", values=["1d", "7d", "30d", "90d"])
     pivot_returns.columns = [f"{col[0]} - {col[1]}" for col in pivot_returns.columns]
-    # Return as plain dataframe with formatted strings
-    formatted = pivot_returns.applymap(lambda x: f"{x:.2f}%" if pd.notna(x) else "N/A")
-    return formatted
+    
+    # Convert to string format manually without using applymap
+    formatted_data = []
+    for idx in pivot_returns.index:
+        row = []
+        for col in pivot_returns.columns:
+            val = pivot_returns.loc[idx, col]
+            if pd.notna(val):
+                row.append(f"{val:.2f}%")
+            else:
+                row.append("N/A")
+        formatted_data.append(row)
+    
+    formatted_df = pd.DataFrame(formatted_data, index=pivot_returns.index, columns=pivot_returns.columns)
+    return formatted_df
 
 
 # ============================================================================
