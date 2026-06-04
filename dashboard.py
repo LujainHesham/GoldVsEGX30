@@ -297,7 +297,8 @@ def compute_metrics(df):
     df["egx_drawdown"] = (df["egx30_price"] - egx_peak) / egx_peak
     
     start_amount = 10000
-    start_row = df[df["date"] >= pd.Timestamp("2020-01-01")].iloc[0]
+    # Use the earliest date in the dataset instead of hardcoding 2020-01-01
+    start_row = df.iloc[0]
     gold_units = start_amount / start_row["gold_price"]
     egx_units = start_amount / start_row["egx30_price"]
     df["gold_portfolio"] = gold_units * df["gold_price"]
@@ -1250,6 +1251,7 @@ def main():
             st.info("Recovery data not available")
         
         st.caption("⚠️ Note: Most events show 1-day recovery due to extreme price jumps following devaluation—prices exceeded 95% threshold the next trading day.")
+    
     # TAB 6: Drawdown Analysis
     with tab6:
         st.plotly_chart(create_drawdown_chart(df), use_container_width=True)
@@ -1321,7 +1323,8 @@ def main():
     # TAB 8: Event Data
     with tab8:
         st.markdown("### 📅 Devaluation Event Returns")
-        st.dataframe(create_event_returns_table(df_returns), use_container_width=True)
+        event_table = create_event_returns_table(df_returns)
+        st.dataframe(event_table, use_container_width=True)
         
         st.markdown("---")
         st.markdown("### 🔬 Statistical Summary")
